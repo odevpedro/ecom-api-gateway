@@ -57,11 +57,12 @@ function authMiddleware(req, res, next) {
   }
 }
 
-function proxyMiddleware(target, prefix) {
+function proxyMiddleware(target) {
   return createProxyMiddleware({
     target,
     changeOrigin: true,
-    pathRewrite: (path) => path,
+    // Express removes the mount path. Downstream APIs expect the full route.
+    pathRewrite: (_path, req) => req.originalUrl,
     on: {
       proxyReq: (proxyReq, req) => {
         proxyReq.setHeader('X-Request-ID', req.requestId);
@@ -80,7 +81,7 @@ function proxyMiddleware(target, prefix) {
   });
 }
 
-app.use(express.json());
+// Forward the original request stream, including JSON bodies.
 app.use(requestId);
 app.use(authMiddleware);
 
@@ -89,7 +90,7 @@ app.get('/health', (_req, res) => {
 });
 
 Object.entries(SERVICES).forEach(([prefix, target]) => {
-  app.use(prefix, proxyMiddleware(target, prefix));
+  app.use(prefix, proxyMiddleware(target));
 });
 
 app.use((_req, res) => {
