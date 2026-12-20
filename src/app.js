@@ -4,7 +4,8 @@ const jwt = require('jsonwebtoken');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 
 const app = express();
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-production';
+const JWT_SECRET = process.env.JWT_SECRET;
+const { observe } = require('./observe');
 
 const SERVICES = {
   '/api/products':     process.env.PRODUCT_CATALOG_URL  || 'http://localhost:3001',
@@ -18,21 +19,26 @@ const SERVICES = {
   '/api/notifications': process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3008',
 };
 
-const PROTECTED_ROUTES = ['/api/users'];
-
 function requestId(req, res, next) {
-  req.requestId = req.headers['x-request-id'] || crypto.randomUUID();
+  // Identity is set only after verification, never taken from a client header.
+  delete req.headers['x-user-id'];
+  const incoming = req.headers['x-request-id'];
+  req.requestId = incoming && /^[a-zA-Z0-9._:-]{1,80}$/.test(incoming)
+    ? incoming : crypto.randomUUID();
   res.setHeader('X-Request-ID', req.requestId);
   next();
 }
 
 function authMiddleware(req, res, next) {
-  const matched = PROTECTED_ROUTES.find(p => req.path.startsWith(p));
-  if (!matched && !req.path.startsWith('/api/users/auth')) {
-    return next();
-  }
+  if (/^\/auth(?:\/|$)/i.test(req.path)) return next();
 
-  if (req.path.startsWith('/api/users/auth')) return next();
+  if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) {
+    return res.status(503).json({
+      data: null,
+      error: { code: 'AUTH_UNAVAILABLE', message: 'Authentication unavailable', details: {} },
+      meta: { requestId: req.requestId },
+    });
+  }
 
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) {
@@ -44,14 +50,21 @@ function authMiddleware(req, res, next) {
   }
 
   try {
-    const decoded = jwt.verify(auth.slice(7), JWT_SECRET);
-    req.headers['x-user-id'] = decoded.sub || decoded.userId;
-    next();
+    const decoded = jwt.verify(auth.slice(7), JWT_SECRET, {
+      algorithms: ['HS256', 'HS384', 'HS512'],
+    });
+    const userId = decoded.sub ?? decoded.userId;
+    if (typeof userId !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(userId)
+        || !Number.isFinite(decoded.exp)) {
+      throw new Error('Invalid access token');
+    }
+    req.headers['x-user-id'] = userId;
+    return next();
   } catch (err) {
     const code = err.name === 'TokenExpiredError' ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN';
     return res.status(401).json({
       data: null,
-      error: { code, message: err.message, details: {} },
+      error: { code, message: 'Invalid or expired access token', details: {} },
       meta: { requestId: req.requestId },
     });
   }
@@ -73,7 +86,7 @@ function proxyMiddleware(target) {
       error: (err, req, res) => {
         res.status(502).json({
           data: null,
-          error: { code: 'SERVICE_UNAVAILABLE', message: `Service at ${target} is unavailable`, details: {} },
+          error: { code: 'SERVICE_UNAVAILABLE', message: 'Upstream service unavailable', details: {} },
           meta: { requestId: req.requestId },
         });
       },
@@ -83,7 +96,8 @@ function proxyMiddleware(target) {
 
 // Forward the original request stream, including JSON bodies.
 app.use(requestId);
-app.use(authMiddleware);
+app.use(observe(Object.keys(SERVICES)));
+app.use('/api/users', authMiddleware);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'api-gateway', uptime: Math.floor(process.uptime()) });
