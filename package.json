@@ -5,12 +5,17 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "lint": "eslint src test",
+    "test": "node --test"
   },
   "dependencies": {
+    "dotenv": "^16.4.0",
     "express": "^4.21.0",
     "http-proxy-middleware": "^3.0.0",
-    "jsonwebtoken": "^9.0.0",
-    "dotenv": "^16.4.0"
+    "jsonwebtoken": "^9.0.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.4"
   }
 }

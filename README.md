@@ -20,6 +20,13 @@
 
 ```bash
 cp .env.example .env
-npm install
+# Configure JWT_SECRET no .env antes de acessar rotas protegidas.
+npm ci
 npm start
 ```
+
+## Operação
+
+[Identidade e rastreamento no gateway](docs/adr-001-identidade.md)
+
+Para executar em contêiner, use `docker compose up --build --wait`. O gateway escuta em `127.0.0.1:8080` e acessa serviços no host pelas portas da tabela. Verifique `GET /health` e encerre com `docker compose down`.
