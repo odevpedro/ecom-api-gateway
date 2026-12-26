@@ -1,0 +1,23 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-}
+      REQUEST_LOGS: ${REQUEST_LOGS:-false}
+      USER_SERVICE_URL: http://host.docker.internal:3007
+      PRODUCT_CATALOG_URL: http://host.docker.internal:3001
+      CART_SERVICE_URL: http://host.docker.internal:3002
+      ORDER_SERVICE_URL: http://host.docker.internal:3003
+      PAYMENT_SERVICE_URL: http://host.docker.internal:3004
+      SHIPPING_SERVICE_URL: http://host.docker.internal:3005
+      INVOICE_SERVICE_URL: http://host.docker.internal:3006
+      NOTIFICATION_SERVICE_URL: http://host.docker.internal:3008
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
